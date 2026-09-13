@@ -79,6 +79,28 @@ public final class Boxes {
         SRV.remove(e.getEntity().getUUID());
     }
 
+    /** 加入时补发同维度已有玩家的当前状态 */
+    @SubscribeEvent
+    public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) snapshot(p);
+    }
+
+    /** 换维度时同理补发 */
+    @SubscribeEvent
+    public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) snapshot(p);
+    }
+
+    /** 静止玩家的状态不会变化、永不重发，故新到的客户端需主动补一份 */
+    private static void snapshot(ServerPlayer p) {
+        boolean dbg = BoxConfig.DEBUG_RENDER.get();
+        for (ServerPlayer r : p.getServer().getPlayerList().getPlayers()) {
+            if (r == p || r.level().dimension() != p.level().dimension()) continue;
+            Srv c = SRV.get(r.getUUID());
+            if (c != null && c.cur.active) BoxNet.send(new BoxPacket(c.cur.copy(), dbg), p);
+        }
+    }
+
     /** 原地重算：身体盒取自定义高度；头部开启时在站立/蹲下姿态附加头部盒 */
     private static void compute(ServerPlayer p, BoxState s, boolean head) {
         s.entityId = p.getId();
