@@ -1,28 +1,30 @@
 modLoader="javafml"
-loaderVersion="${loader_version_range}"
-license="${mod_license}"
+loaderVersion="[47,48)"
+license="All Rights Reserved"
 
 [[mods]]
-modId="${mod_id}"
-version="${mod_version}"
-displayName="${mod_name}"
-authors="${mod_authors}"
-description='''${mod_description}'''
-displayTest="MATCH_VERSION"
+modId="dhb"
+version="${modVersion}"
+displayName="Dynamic Player Hitboxes"
+description='''Full-body dynamic OBB hit detection: head, torso, arms and legs each use an oriented bounding box that follows the animated pose, driving melee targeting, projectile hits and F3+B outlines. Movement collisions stay vanilla.'''
 
-[[mixins]]
-config="${mod_id}.mixins.json"
-
-[[dependencies.${mod_id}]]
+[[dependencies.dhb]]
 modId="forge"
 mandatory=true
-versionRange="${forge_version_range}"
+versionRange="[47.4.26,48)"
 ordering="NONE"
 side="BOTH"
 
-[[dependencies.${mod_id}]]
+[[dependencies.dhb]]
 modId="minecraft"
 mandatory=true
-versionRange="${minecraft_version_range}"
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.dhb]]
+modId="kotlinforforge"
+mandatory=true
+versionRange="[4.12,5)"
 ordering="NONE"
 side="BOTH"

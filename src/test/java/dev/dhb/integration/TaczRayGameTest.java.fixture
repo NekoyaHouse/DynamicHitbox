@@ -1,0 +1,65 @@
+package dev.dhb.integration;
+
+import com.tacz.guns.entity.EntityKineticBullet;
+import com.tacz.guns.entity.EntityKineticBullet.EntityResult;
+import com.tacz.guns.util.EntityUtil;
+import dev.dhb.lag.LagConfig;
+import java.util.List;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder("dhb")
+@PrefixGameTestTemplate(false)
+public class TaczRayGameTest {
+    @GameTest(template = "empty")
+    public static void kineticBulletRays(GameTestHelper test) {
+        test.assertTrue(ModList.get().isLoaded("tacztweaks"), "TaCZ Tweaks must be loaded");
+        test.assertTrue("tacz".equals(LagConfig.INSTANCE.getSettings().getMode()), "default mode must remain tacz");
+        ServerLevel level = test.getLevel();
+        Vec3 feet = test.absoluteVec(new Vec3(2.5, 1, 2.5));
+        ServerPlayer front = PlayerRayGameTest.player(level, feet, 30, "TaczFront");
+        ServerPlayer rear = PlayerRayGameTest.player(level, feet.add(0, 0, 2), 19, "TaczRear");
+        try {
+            EntityKineticBullet bullet = new EntityKineticBullet(EntityKineticBullet.TYPE, level);
+            for (double y : new double[]{1.62, 1.05}) {
+                boolean head = y > 1.5;
+                Vec3 start = feet.add(0, y, -2);
+                Vec3 travel = new Vec3(0, 0, 5);
+                Vec3 end = start.add(travel);
+                bullet.setPos(start);
+                bullet.setDeltaMovement(travel);
+                EntityResult nearest = EntityUtil.findEntityOnPath(bullet, start, end);
+                test.assertTrue(nearest != null && nearest.getEntity() == front && nearest.isHeadshot() == head,
+                        "single-target TaCZ classification at " + y);
+                List<EntityResult> hits = EntityUtil.findEntitiesOnPath(bullet, start, end);
+                test.assertTrue(hits.size() == 2, "piercing query must return two contacts at " + y);
+                for (ServerPlayer target : List.of(front, rear)) {
+                    double contactZ = target.getZ() - (head ? 4 : 2) * .9375 / 16;
+                    test.assertTrue(hits.stream().anyMatch(hit -> hit.getEntity() == target && hit.isHeadshot() == head
+                            && Math.abs(hit.getHitPos().z - contactZ) < 1e-5), "piercing surface contact for " + target);
+                }
+            }
+
+            front.setYRot(90);
+            front.yBodyRot = 90;
+            PlayerRayGameTest.walkIntoPosition(front);
+            Vec3 start = feet.add(0, .42, -2);
+            Vec3 end = start.add(0, 0, 5);
+            bullet.setPos(start);
+            List<EntityResult> throughGap = EntityUtil.findEntitiesOnPath(bullet, start, end);
+            test.assertTrue(throughGap.size() == 1 && throughGap.get(0).getEntity() == rear
+                    && !throughGap.get(0).isHeadshot(), "TaCZ must skip front leg gap and hit rear player");
+            test.succeed();
+        } finally {
+            level.removePlayerImmediately(front, Entity.RemovalReason.DISCARDED);
+            level.removePlayerImmediately(rear, Entity.RemovalReason.DISCARDED);
+        }
+    }
+}

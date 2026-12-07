@@ -1,0 +1,153 @@
+package dev.dhb.integration;
+
+import com.tacz.guns.entity.EntityKineticBullet;
+import com.tacz.guns.entity.EntityKineticBullet.EntityResult;
+import com.tacz.guns.util.EntityUtil;
+import dev.dhb.compat.tacz.CorrectedPlayers;
+import dev.dhb.geometry.Hit;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder("dhb")
+@PrefixGameTestTemplate(false)
+public class NativeRayGameTest {
+    @GameTest(template = "empty")
+    public static void nativeBulletRays(GameTestHelper test) {
+        ServerLevel level = test.getLevel();
+        Vec3 feet = test.absoluteVec(new Vec3(1, 1, 3.5));
+        ServerPlayer target = PlayerRayGameTest.player(level, feet, 61, "DhbNativeTarget");
+        ServerPlayer shooter = PlayerRayGameTest.player(level, feet.add(0, 0, -2), 62, "DhbNativeShooter");
+        // Forge's fake network handler ignores teleports. Use vanilla teleport logic on an offline connection.
+        new ServerGamePacketListenerImpl(level.getServer(), new Connection(PacketFlow.SERVERBOUND), target);
+        EntityKineticBullet bullet = new EntityKineticBullet(EntityKineticBullet.TYPE, level);
+        bullet.setOwner(shooter);
+
+        // FakePlayer.tick() does nothing. Deliver its END event once per actual server tick.
+        endTick(target);
+        for (int i = 1; i < 6; i++) {
+            Vec3 position = feet.add(i * .6, 0, 0);
+            test.runAfterDelay(i, () -> {
+                target.setPos(position);
+                endTick(target);
+            });
+        }
+        test.runAfterDelay(6, () -> {
+            try {
+                target.setPos(feet.add(3.6, 0, 0));
+                Vec3 past = feet.add(0, 1.62, 0);
+                Vec3 current = target.position().add(0, 1.62, 0);
+                test.assertFalse(target.getBoundingBox().intersects(new AABB(past.add(0, 0, -2), past.add(0, 0, 2)).inflate(2)),
+                        "six-tick-old ray must be outside the expanded current broadphase");
+                target.latency = 300;
+                shooter.latency = 0;
+                ray(test, bullet, target, past, false, "target ping must not grant history");
+                ray(test, bullet, target, current.add(.6, 0, 0), true, "one-tick prediction at zero ping");
+                ray(test, bullet, target, current.add(1.2, 0, 0), false, "no second predicted tick");
+                target.latency = 0;
+                shooter.latency = 150;
+                ray(test, bullet, target, current.add(-1.8, 0, 0), true, "third historical tick at half ping");
+                ray(test, bullet, target, current.add(-2.4, 0, 0), false, "fourth historical tick at half ping");
+                shooter.latency = 300;
+                ray(test, bullet, target, past, true, "full shooter ping reaches oldest frame");
+
+                Vec3 start = past.add(-.7, 0, 0);
+                Vec3 end = current.add(1, 0, 0);
+                check(test, bullet, target, start, end, true, "ray crosses all poses but reports one player");
+                double nearX = past.x - 4 * .9375 / 16;
+                test.assertTrue(Math.abs(EntityUtil.findEntityOnPath(bullet, start, end).getHitPos().x - nearX) < 1e-5,
+                        "nearest surface must come from oldest frame");
+
+                // TaCZ entity queries receive a segment already clipped to the nearest solid block.
+                start = past.add(0, 0, -2);
+                end = past.add(0, 0, 2);
+                BlockPos wall = BlockPos.containing(past.add(0, 0, -1));
+                level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+                try {
+                    BlockHitResult stop = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, bullet));
+                    test.assertTrue(stop.getBlockPos().equals(wall), "stone must shorten the segment");
+                    check(test, bullet, target, start, stop.getLocation(), false, "rewound head behind wall");
+                } finally {
+                    level.removeBlock(wall, false);
+                }
+                Vec3 destination = target.position().add(-1.2, 0, 0);
+                target.teleportTo(level, destination.x, destination.y, destination.z, 0, 0);
+                ray(test, bullet, target, destination.add(0, 1.62, 0), true, "same-world arrival is immediately hittable");
+                ray(test, bullet, target, past, false, "same-world teleport drops rewind");
+                shooter.latency = 0;
+                ray(test, bullet, target, destination.add(-.6, 1.62, 0), false, "no prediction across teleport");
+                shooter.latency = 300;
+            } catch (RuntimeException | Error failure) {
+                remove(target, shooter);
+                throw failure;
+            }
+        });
+        test.runAfterDelay(7, () -> endTick(target));
+        test.runAfterDelay(8, () -> {
+            try {
+                Vec3 old = target.position();
+                target.setPos(old.add(.6, 0, 0));
+                ray(test, bullet, target, old.add(0, 1.62, 0), true, "history resumes after teleport");
+                ServerLevel nether = level.getServer().getLevel(Level.NETHER);
+                target.teleportTo(nether, old.x + 4, old.y, old.z, 0, 0);
+                test.assertTrue(target.serverLevel() == nether, "teleport must change dimension");
+                // The new chunk may not yet index entities. Probe the same per-player clip used by the TaCZ mixin.
+                Vec3 head = target.position().add(0, 1.62, 0);
+                Hit arrival = CorrectedPlayers.clip(target, shooter, head.add(0, 0, -2), head.add(0, 0, 2));
+                test.assertTrue(arrival != null && arrival.getHead(), "new dimension current pose");
+                test.assertTrue(CorrectedPlayers.clip(target, shooter, old.add(0, 1.62, -2), old.add(0, 1.62, 2)) == null,
+                        "no old-dimension history");
+                test.succeed();
+            } finally {
+                remove(target, shooter);
+            }
+        });
+    }
+
+    private static void endTick(ServerPlayer target) {
+        MinecraftForge.EVENT_BUS.post(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, target));
+    }
+
+    private static void remove(ServerPlayer target, ServerPlayer shooter) {
+        target.serverLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
+        shooter.serverLevel().removePlayerImmediately(shooter, Entity.RemovalReason.DISCARDED);
+    }
+
+    private static void ray(GameTestHelper test, EntityKineticBullet bullet, ServerPlayer target, Vec3 head,
+                            boolean expected, String message) {
+        check(test, bullet, target, head.add(0, 0, -2), head.add(0, 0, 2), expected, message);
+    }
+
+    private static void check(GameTestHelper test, EntityKineticBullet bullet, ServerPlayer target, Vec3 start, Vec3 end,
+                              boolean expected, String message) {
+        bullet.setPos(start);
+        bullet.setDeltaMovement(end.subtract(start));
+        EntityResult single = EntityUtil.findEntityOnPath(bullet, start, end);
+        List<EntityResult> piercing = EntityUtil.findEntitiesOnPath(bullet, start, end);
+        if (expected) {
+            test.assertTrue(single != null && single.getEntity() == target && single.isHeadshot(), "single: " + message);
+            test.assertTrue(piercing.size() == 1 && piercing.get(0).getEntity() == target && piercing.get(0).isHeadshot()
+                    && piercing.get(0).getHitPos().distanceToSqr(single.getHitPos()) < 1e-10, "piercing: " + message);
+        } else {
+            test.assertTrue(single == null && piercing.isEmpty(), "unexpected contact: " + message);
+        }
+    }
+}

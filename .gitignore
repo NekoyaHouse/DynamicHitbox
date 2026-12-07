@@ -1,21 +1,5 @@
-# Gradle
 .gradle/
 build/
-out/
-
-# IDE
-.idea/
-*.iml
-.vscode/
-.classpath
-.project
-.settings/
-bin/
-
-# Run
 run/
-run-data/
-
-# OS
-Thumbs.db
-.DS_Store
+logs/
+.workbuddy/

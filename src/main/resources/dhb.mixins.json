@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "dev.dhb.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "dhb.refmap.json",
+  "mixins": ["ProjectileUtilMixin", "ServerPlayerAttackMixin", "ServerPlayerTeleportMixin"],
+  "client": ["client.HitboxRendererMixin"],
+  "injectors": {"defaultRequire": 1}
+}
