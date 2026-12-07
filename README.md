@@ -42,4 +42,6 @@ Minecraft Java 1.20.1 · Forge 47.4.26 · Java 17
 
 在此目录执行 `./gradlew build`（Windows：`gradlew.bat build`）。本机也可运行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`，优先使用已有的 Gradle 缓存和模组依赖。产物位于 `build/libs/dhb-2.0.jar`。
 
+仓库中的 `release/dhb-2.0.jar` 是与该提交同源的预构建产物，可直接放入客户端与服务端的 `mods` 目录。
+
 本机的 Forge 集成测试入口为 `python src/test/java/dev/dhb/integration/run.py`。无参数时不加载 TaCZ。使用 `--tacz` 测试 TaCZ 补偿模式，使用 `--native` 测试 DHB 原生补偿模式。两个模式均加载本地 TaCZ、TaCZ Tweaks 和对应依赖。测试在临时目录中创建世界。
